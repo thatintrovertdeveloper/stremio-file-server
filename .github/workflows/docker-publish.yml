@@ -177,15 +177,26 @@ jobs:
           REGISTRY_IMAGE: ghcr.io/${{ github.repository }}
           VERSION: ${{ github.ref_name }}
         run: |
-          docker buildx bake "$BASE" \
-            --metadata-file "${{ runner.temp }}/bake-meta.json" \
-            --set "$BASE.tags=" \
-            --set "$BASE.platform=$PLATFORM" \
-            --set "$BASE.args.VERSION=$VERSION" \
-            --set "$BASE.args.BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --set "$BASE.output=type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
-            --set "$BASE.cache-from=type=gha,scope=lsio-$BASE" \
-            --set "$BASE.cache-to=type=gha,mode=max,scope=lsio-$BASE"
+          # Shared runner IPs can hit GHCR 429s while pulling the linuxserver
+          # baseimage layers; retry the whole bake with backoff.
+          for attempt in 1 2 3 4; do
+            if docker buildx bake "$BASE" \
+              --metadata-file "${{ runner.temp }}/bake-meta.json" \
+              --set "$BASE.tags=" \
+              --set "$BASE.platform=$PLATFORM" \
+              --set "$BASE.args.VERSION=$VERSION" \
+              --set "$BASE.args.BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --set "$BASE.output=type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+              --set "$BASE.cache-from=type=gha,scope=lsio-$BASE" \
+              --set "$BASE.cache-to=type=gha,mode=max,scope=lsio-$BASE"; then
+              exit 0
+            fi
+            rm -f "${{ runner.temp }}/bake-meta.json"
+            echo "bake failed (attempt $attempt/4); retrying"
+            sleep $((attempt * 20))
+          done
+          echo "bake failed after 4 attempts" >&2
+          exit 1
 
       - name: Export digest
         env:
