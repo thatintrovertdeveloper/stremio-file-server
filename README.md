@@ -16,13 +16,13 @@ Stremio → Addon (Node.js:7001) → File Server (Python:3003) → Local Disk
 ```bash
 # 1. Configure
 cp .env.example .env
-# Edit .env: set MEDIA_DIR to your media folder
+# Edit .env: set MEDIA_DIR and DOMAIN (DNS A/AAAA -> host; open ports 80/443)
 
-# 2. Run
-docker-compose up -d
+# 2. Run (starts file server, addon, and Caddy with automatic HTTPS)
+docker compose up -d --build
 
 # 3. Install in Stremio
-# Open: http://localhost:7001/manifest.json
+# Open: https://<DOMAIN>/addon/manifest.json
 ```
 
 ## Manual Setup
@@ -69,6 +69,8 @@ API key via:
 | `SOURCE_DIRS` | Multiple directories (comma-separated, overrides `MEDIA_DIR`) | (none) |
 | `API_KEY` | Shared API key | (none) |
 | `PORT` | Addon port | `7001` |
+| `DOMAIN` | Public hostname served by Caddy; also builds `FILE_SERVER_PUBLIC_URL` | `localhost` |
+| `FILE_SERVER_PUBLIC_URL` | Client-facing file-server base URL | `https://<DOMAIN>/media` |
 
 ## Supported Formats
 
@@ -190,3 +192,33 @@ docker build -f Dockerfile.ubuntu -t stremio-file-server:ubuntu .
 Install as Stremio addon: `http://localhost:7001/manifest.json` (same protocol as
 the two-container setup). Media stays read-only under `/media`; persistent app
 state lives in `/config`.
+
+## Troubleshooting
+
+### `container name "/stremio-file-server" is already in use`
+
+```
+Error response from daemon: Conflict. The container name "/stremio-file-server"
+is already in use by container "<id>". You have to remove (or rename) that
+container to be able to reuse that name.
+```
+
+Cause: container names are globally unique in Docker, including stopped
+(`Exited`) containers. Both deployment shapes hard-code
+`container_name: stremio-file-server` — the split shape on its `file-server`
+service, the LSIO shape on its `stremio-file-server` service. After switching
+shapes (or after a `stop` that never removed the container), the old exited
+container still owns the name, and Compose will not adopt or remove it because
+it belongs to a service the current compose file no longer defines. The new
+container then fails to create.
+
+Fix: confirm the holder is the stopped leftover, remove it, start again:
+
+```bash
+docker ps -a --filter name=stremio-file-server   # holder shows Exited + old image/service
+docker rm <id>                                   # no -v: keeps named volumes (subtitle cache)
+docker compose up -d --remove-orphans            # also clears other split-shape orphans (e.g. stremio-addon)
+```
+
+Do not use `docker rm -v` unless you also want the
+`stremio-file-server_subtitle-cache` volume deleted.

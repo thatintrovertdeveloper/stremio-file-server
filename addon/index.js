@@ -76,7 +76,7 @@ const server = http.createServer((req, res) => {
   if (req.url === "/" || req.url.startsWith("/?")) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(
-      `<html><body><h1>Local File Server</h1><p><a href="/manifest.json">manifest.json</a></p></body></html>`
+      `<html><body><h1>Local File Server</h1><p><a href="manifest.json">manifest.json</a></p></body></html>`
     );
     return;
   }
